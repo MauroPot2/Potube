@@ -62,39 +62,41 @@ def _tool_version(executable: str, args: Iterable[str]) -> str:
     return text.splitlines()[0] if text else "versione non disponibile"
 
 
-def doctor(output_folder: Optional[str] = None) -> int:
+def doctor(output_folder: Optional[str] = None, on_output=print) -> int:
     """Check the local environment without performing a download."""
-    print("\n🩺 Potube doctor\n")
+    on_output("\n🩺 Potube doctor\n")
 
     ok = True
     configure_bundled_tools()
     yt_dlp = resolve_engine()
     ffmpeg = shutil.which("ffmpeg")
+    ffprobe = shutil.which("ffprobe")
 
     if yt_dlp:
-        print(f"✅ yt-dlp: {_tool_version(yt_dlp, ['--version'])}")
+        on_output(f"✅ yt-dlp: {_tool_version(yt_dlp, ['--version'])}")
     else:
-        print("❌ yt-dlp: non trovato (macOS: brew install yt-dlp)")
+        on_output("❌ yt-dlp: non trovato (macOS: brew install yt-dlp)")
         ok = False
 
     if ffmpeg:
-        print(f"✅ ffmpeg: {_tool_version(ffmpeg, ['-version'])}")
+        on_output(f"✅ ffmpeg: {_tool_version(ffmpeg, ['-version'])}")
     else:
-        print("❌ ffmpeg: non trovato (macOS: brew install ffmpeg)")
+        on_output("❌ ffmpeg: non trovato (macOS: brew install ffmpeg)")
         ok = False
 
     folder = _resolve_output_folder(output_folder)
     try:
         folder.mkdir(parents=True, exist_ok=True)
-        print(f"✅ output: {folder}")
+        on_output(f"✅ output: {folder}")
     except OSError as error:
-        print(f"❌ output: impossibile usare {folder} ({error})")
+        on_output(f"❌ output: impossibile usare {folder} ({error})")
         ok = False
 
+    on_output(f"FFprobe: {_tool_version(ffprobe, ['-version']) if ffprobe else 'non trovato'}")
     deno = shutil.which("deno")
-    print(f"Deno: {_tool_version(deno, ['--version']) if deno else 'non trovato (opzionale, consigliato per YouTube)'}")
-    print(f"✅ sistema: {platform.system()} {platform.release()}")
-    print("\nTutto pronto." if ok else "\nCi sono problemi da correggere.")
+    on_output(f"Deno: {_tool_version(deno, ['--version']) if deno else 'non trovato (opzionale, consigliato per YouTube)'}")
+    on_output(f"✅ sistema: {platform.system()} {platform.release()}")
+    on_output("\nTutto pronto." if ok else "\nCi sono problemi da correggere.")
     return 0 if ok else 1
 
 
@@ -280,6 +282,9 @@ def download_audio_from_url(
             while True:
                 if cancelled and cancelled():
                     _stop_process(process)
+                    reader.join(timeout=2)
+                    if not reader.is_alive():
+                        process.stdout.close()
                     return 130
                 try:
                     line = lines.get(timeout=0.1)
