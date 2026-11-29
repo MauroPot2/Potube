@@ -1,0 +1,41 @@
+name: Prepare desktop release draft
+on:
+  workflow_dispatch:
+    inputs:
+      windows_run:
+        description: Successful Windows build run ID
+        required: true
+      macos_run:
+        description: Successful macOS build run ID
+        required: true
+permissions:
+  contents: write
+  actions: read
+jobs:
+  draft:
+    runs-on: ubuntu-22.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WINDOWS_RUN: ${{ inputs.windows_run }}
+      MACOS_RUN: ${{ inputs.macos_run }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate runs and gather artifacts
+        run: |
+          set -euo pipefail
+          for id in "$WINDOWS_RUN" "$MACOS_RUN"; do
+            [[ "$id" =~ ^[0-9]+$ ]]
+            test "$(gh run view "$id" --json conclusion --jq .conclusion)" = success
+            test "$(gh run view "$id" --json headSha --jq .headSha)" = "$GITHUB_SHA"
+          done
+          mkdir -p assets/portable assets/setup assets/mac
+          gh run download "$WINDOWS_RUN" -n PoTube-Windows-x64-1.3.0rc1 -D assets/portable
+          gh run download "$WINDOWS_RUN" -n PoTube-Windows-x64-1.3.0rc1-Setup -D assets/setup
+          gh run download "$MACOS_RUN" -n PoTube-macOS-arm64-1.3.0rc1 -D assets/mac
+          gh run download "$MACOS_RUN" -n PoTube-macOS-x64-1.3.0rc1 -D assets/mac
+          (cd assets/portable && zip -qr ../PoTube-Windows-x64-1.3.0rc1.zip .)
+          cp assets/setup/*.exe assets/mac/*.zip assets/
+          (cd assets && sha256sum *.exe *.zip > SHA256SUMS.txt)
+      - name: Create draft
+        run: |
+          gh release create v1.3.0rc1 --target "$GITHUB_SHA" --draft --prerelease --title "PoTube 1.3.0 RC1" --notes "Unsigned release candidate; verify platform compatibility and redistribution notices before publishing. macOS requires FFmpeg installed separately." assets/*.exe assets/*.zip assets/SHA256SUMS.txt
