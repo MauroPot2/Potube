@@ -201,3 +201,9 @@ La forma consigliata è:
 ```bash
 potube "URL"
 ```
+
+## Windows Desktop — beta 1
+
+Scarica l'artifact ZIP **PoTube-Windows-x64-beta1** da [GitHub Actions](https://github.com/MauroPot2/Potube/actions/workflows/windows-beta.yml), dopo una build riuscita. Estrai l'intera cartella e apri PoTube.exe. Non spostare il solo eseguibile: le dipendenze sono nelle cartelle adiacenti. La beta non è firmata digitalmente.
+
+Per sviluppo: `python -m potube.gui` (richiede Tk, yt-dlp e FFmpeg nel PATH). La CLI resta disponibile. Il pulsante Annulla interviene alla successiva riga di output del processo; la percentuale si riferisce al singolo download, non alla conversione o all'intera playlist.
