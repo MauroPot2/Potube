@@ -2,7 +2,7 @@ name: Windows desktop beta
 on:
   workflow_dispatch:
   push:
-    branches: [main, feat/smart-update-beta4]
+    branches: [main, feat/desktop-rc1]
     paths:
       - 'potube/**'
       - 'tests/**'
@@ -56,6 +56,6 @@ jobs:
           $hashes | Out-File (Join-Path $root "SHA256SUMS.txt") -Encoding utf8
       - uses: actions/upload-artifact@v4
         with:
-          name: PoTube-Windows-x64-1.3.0b4
+          name: PoTube-Windows-x64-1.3.0rc1
           path: dist/PoTube/
           if-no-files-found: error
