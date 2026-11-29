@@ -80,6 +80,10 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="controlla yt-dlp, ffmpeg e la cartella di output, poi esce",
     )
+    updates = parser.add_mutually_exclusive_group()
+    updates.add_argument("--check-updates", action="store_true")
+    updates.add_argument("--update", action="store_true")
+    updates.add_argument("--rollback", action="store_true")
     parser.add_argument(
         "--version",
         action="version",
@@ -91,6 +95,25 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
+    if args.check_updates or args.update or args.rollback:
+        from potube.updater import check_updates, install_update, rollback
+        from potube.downloader import configure_bundled_tools
+        configure_bundled_tools()
+        try:
+            if args.rollback:
+                print("Ripristino completato." if rollback() else "Nessuna versione precedente.")
+            else:
+                current, latest, available = check_updates()
+                print(f"yt-dlp: {current or 'non installato'} | ultima: {latest}")
+                if args.update and available:
+                    install_update(latest)
+                elif not available:
+                    print("Motore già aggiornato.")
+            return 0
+        except Exception as exc:
+            print(f"Aggiornamento non riuscito: {exc}")
+            return 1
 
     if args.doctor:
         return doctor(output_folder=args.output)
