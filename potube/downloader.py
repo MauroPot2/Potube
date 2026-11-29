@@ -8,6 +8,7 @@ import sys
 import queue
 import threading
 import signal
+from potube.updater import resolve_engine
 from collections import deque
 from pathlib import Path
 from typing import Callable, Iterable, Optional
@@ -67,7 +68,7 @@ def doctor(output_folder: Optional[str] = None) -> int:
 
     ok = True
     configure_bundled_tools()
-    yt_dlp = shutil.which("yt-dlp")
+    yt_dlp = resolve_engine()
     ffmpeg = shutil.which("ffmpeg")
 
     if yt_dlp:
@@ -90,6 +91,8 @@ def doctor(output_folder: Optional[str] = None) -> int:
         print(f"❌ output: impossibile usare {folder} ({error})")
         ok = False
 
+    deno = shutil.which("deno")
+    print(f"Deno: {_tool_version(deno, ['--version']) if deno else 'non trovato (opzionale, consigliato per YouTube)'}")
     print(f"✅ sistema: {platform.system()} {platform.release()}")
     print("\nTutto pronto." if ok else "\nCi sono problemi da correggere.")
     return 0 if ok else 1
@@ -213,7 +216,7 @@ def download_audio_from_url(
         on_output("\n❌ URL mancante.")
         return 2
 
-    yt_dlp_path = shutil.which("yt-dlp")
+    yt_dlp_path = resolve_engine()
     if not yt_dlp_path:
         on_output("\n❌ yt-dlp non è installato.\nSu macOS: brew install yt-dlp")
         return 1
