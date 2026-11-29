@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0b4
+
+- aggiornamento yt-dlp ufficiale con conferma, verifica SHA-256 e versione
+- ripristino motore precedente e installazione per utente
+- suggerimento aggiornamento per errori di estrazione selezionati
+- comandi CLI di manutenzione e diagnostica Deno
+
 ## 1.3.0b3
 
 - nuova interfaccia CustomTkinter con tema chiaro/scuro e accento rosso
