@@ -161,14 +161,21 @@ def main():
         if busy or updating:
             return
         recent.clear()
-        link = url.get().strip()
-        if not valid_url(link) or not folder.get().strip():
+        link = args_override["url"] if args_override else url.get().strip()
+        destination = args_override["output_folder"] if args_override else folder.get().strip()
+        if not valid_url(link) or not destination:
             status.set("Inserisci un link YouTube valido e una cartella.")
             return
         args = dict(url=link, quality=quality.get(), playlist=playlist.get(),
                     output_folder=folder.get(), embed_thumbnail=cover.get())
         if args_override is not None:
             args = args_override
+            url.set(args["url"])
+            folder.set(args["output_folder"])
+            quality.set(args["quality"])
+            quality_picker.set(args["quality"])
+            playlist.set(args["playlist"])
+            cover.set(args["embed_thumbnail"])
         active_args = args.copy()
         retry_args = None
         retry_button.configure(state="disabled")
