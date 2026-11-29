@@ -16,7 +16,7 @@ from potube.downloader import download_audio_from_url, default_output_folder, SU
 def valid_url(value):
     try:
         parsed = urlsplit(value)
-        return parsed.scheme in ("http", "https") and parsed.hostname in (
+        return parsed.scheme in ("http", "https") and not parsed.username and not parsed.password and parsed.hostname in (
             "youtube.com", "www.youtube.com", "music.youtube.com", "youtu.be", "m.youtube.com"
         )
     except ValueError:
@@ -47,12 +47,7 @@ def save_settings(folder, quality):
 
 
 def main():
-    if "--smoke-test" in sys.argv:
-        root = tk.Tk()
-        root.withdraw()
-        root.update()
-        root.destroy()
-        return
+    smoke_test = "--smoke-test" in sys.argv
     settings = load_settings()
     root = tk.Tk()
     root.title(f"PoTube Desktop — {__version__}")
@@ -202,7 +197,12 @@ def main():
     root.protocol("WM_DELETE_WINDOW", close)
     root.after(100, poll)
     entry.focus_set()
-    root.mainloop()
+    if smoke_test:
+        root.update_idletasks()
+        root.update()
+        root.destroy()
+    else:
+        root.mainloop()
 
 if __name__ == "__main__":
     main()
