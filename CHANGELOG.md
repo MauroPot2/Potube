@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0rc1
+
+- correzione rollback Windows e chiusura stream dopo annullamento
+- dialoghi aggiornamento in italiano e progresso in percentuale
+- diagnostica GUI, storico locale minimale e retry esplicito dopo aggiornamento
+- packaging release candidate
+
 ## 1.3.0b4
 
 - aggiornamento yt-dlp ufficiale con conferma, verifica SHA-256 e versione
