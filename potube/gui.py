@@ -1,5 +1,9 @@
 """Minimal desktop interface for Potube."""
 import os
+import sys
+import json
+from pathlib import Path
+from potube import __version__
 import queue
 import re
 import threading
@@ -18,9 +22,40 @@ def valid_url(value):
     except ValueError:
         return False
 
+def settings_path():
+    base = Path(os.environ.get("LOCALAPPDATA", str(Path.home() / ".config")))
+    return base / "PoTube" / "settings.json"
+
+
+def load_settings():
+    try:
+        value = json.loads(settings_path().read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_settings(folder, quality):
+    try:
+        path = settings_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_suffix(".tmp")
+        temp.write_text(json.dumps({"folder": folder, "quality": quality}), encoding="utf-8")
+        temp.replace(path)
+    except OSError:
+        pass
+
+
 def main():
+    if "--smoke-test" in sys.argv:
+        root = tk.Tk()
+        root.withdraw()
+        root.update()
+        root.destroy()
+        return
+    settings = load_settings()
     root = tk.Tk()
-    root.title("PoTube Desktop — Beta 1")
+    root.title(f"PoTube Desktop — {__version__}")
     root.geometry("640x510")
     root.minsize(540, 470)
     style = ttk.Style(root)
@@ -33,8 +68,8 @@ def main():
     ttk.Label(frame, text="PoTube", style="Heading.TLabel").grid(row=0, column=0, sticky="w")
     ttk.Label(frame, text="Converti in MP3 i contenuti autorizzati.").grid(row=1, column=0, sticky="w", pady=(0, 16))
     url = tk.StringVar()
-    folder = tk.StringVar(value=str(default_output_folder()))
-    quality = tk.StringVar(value="192")
+    folder = tk.StringVar(value=str(settings.get("folder") or default_output_folder()))
+    quality = tk.StringVar(value=settings.get("quality") if settings.get("quality") in SUPPORTED_QUALITIES else "192")
     playlist = tk.BooleanVar()
     cover = tk.BooleanVar()
     status = tk.StringVar(value="Pronto")
@@ -80,8 +115,14 @@ def main():
             return
         args = dict(url=link, quality=quality.get(), playlist=playlist.get(),
                     output_folder=folder.get(), embed_thumbnail=cover.get())
+        save_settings(folder.get(), quality.get())
+        log.configure(state="normal")
+        log.delete("1.0", "end")
+        log.configure(state="disabled")
         busy = True
         stop.clear()
+        bar.stop()
+        bar.configure(mode="determinate")
         progress.set(0)
         status.set("Download in corso...")
         launch.configure(state="disabled")
@@ -102,6 +143,8 @@ def main():
             except queue.Empty:
                 break
             if kind == "done":
+                bar.stop()
+                bar.configure(mode="determinate")
                 busy = False
                 launch.configure(state="normal")
                 cancel.configure(state="disabled")
@@ -111,11 +154,20 @@ def main():
             else:
                 log.configure(state="normal")
                 log.insert("end", value + "\n")
+                if int(log.index("end-1c").split(".")[0]) > 500:
+                    log.delete("1.0", "101.0")
                 log.see("end")
                 log.configure(state="disabled")
                 match = re.search(r"\\[download\\]\\s+(\\d+(?:\\.\\d+)?)%", value)
                 if match:
+                    bar.stop()
+                    bar.configure(mode="determinate")
                     progress.set(float(match.group(1)))
+                    status.set(f"Download del file: {match.group(1)}%")
+                elif value.startswith(("[ExtractAudio]", "[Metadata]", "[EmbedThumbnail]")):
+                    status.set("Elaborazione MP3...")
+                    bar.configure(mode="indeterminate")
+                    bar.start(15)
         root.after(100, poll)
     def open_folder():
         from pathlib import Path
@@ -134,7 +186,11 @@ def main():
     buttons.grid(row=7, column=0, columnspan=2, sticky="ew", pady=8)
     launch = ttk.Button(buttons, text="Scarica MP3", command=start)
     launch.pack(side="left", fill="x", expand=True)
-    cancel = ttk.Button(buttons, text="Annulla", command=stop.set, state="disabled")
+    def request_cancel():
+        stop.set()
+        status.set("Annullamento in corso...")
+        cancel.configure(state="disabled")
+    cancel = ttk.Button(buttons, text="Annulla", command=request_cancel, state="disabled")
     cancel.pack(side="left", padx=6)
     ttk.Button(buttons, text="Apri cartella", command=open_folder).pack(side="left")
     def close():
