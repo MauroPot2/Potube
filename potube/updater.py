@@ -86,7 +86,10 @@ def latest_version():
 
 
 def check_updates(executable=None):
-    current = read_version(executable or resolve_engine())
+    try:
+        current = read_version(executable or resolve_engine())
+    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+        current = None
     latest = latest_version()
     return current, latest, current is None or version_key(latest) > version_key(current)
 
@@ -102,7 +105,10 @@ def expected_hash(manifest, name):
 def install_update(version, on_output=print):
     if not VERSION.fullmatch(version):
         raise ValueError("Versione non valida.")
-    current = read_version(resolve_engine())
+    try:
+        current = read_version(resolve_engine())
+    except (OSError, RuntimeError, subprocess.TimeoutExpired):
+        current = None
     if current and version_key(version) <= version_key(current):
         return False
     name = asset_name()
@@ -115,7 +121,7 @@ def install_update(version, on_output=print):
         raise RuntimeError("Checksum non valido. Aggiornamento annullato.")
     target = managed_path()
     target.parent.mkdir(parents=True, exist_ok=True)
-    backup = target.with_name(target.name + ".previous")
+    backup = target.with_name(target.stem + ".previous" + target.suffix)
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
         candidate = Path(tmp) / target.name
         candidate.write_bytes(data)
