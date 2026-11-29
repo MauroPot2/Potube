@@ -142,7 +142,7 @@ def build_command(
         command.extend(["--cookies-from-browser", browser])
 
     command.append("--yes-playlist" if playlist else "--no-playlist")
-    command.append(url)
+    command.extend(["--", url])
     return command
 
 
@@ -180,6 +180,8 @@ def download_audio_from_url(
     cancelled: Optional[Callable[[], bool]] = None,
 ) -> int:
     configure_bundled_tools()
+    if cancelled and cancelled():
+        return 130
     if not url or not url.strip():
         on_output("\n❌ URL mancante.")
         return 2
