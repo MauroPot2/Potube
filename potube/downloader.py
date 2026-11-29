@@ -4,9 +4,10 @@ import os
 import platform
 import shutil
 import subprocess
+import sys
 from collections import deque
 from pathlib import Path
-from typing import Iterable, Optional
+from typing import Callable, Iterable, Optional
 
 SUPPORTED_QUALITIES = ("128", "192", "256", "320")
 SUPPORTED_BROWSERS = (
@@ -18,6 +19,12 @@ SUPPORTED_BROWSERS = (
     "safari",
     "vivaldi",
 )
+
+
+def configure_bundled_tools() -> None:
+    if getattr(sys, "frozen", False):
+        root = Path(sys.executable).parent
+        os.environ["PATH"] = str(root / "tools") + os.pathsep + os.environ.get("PATH", "")
 
 
 def default_output_folder() -> Path:
@@ -135,7 +142,7 @@ def build_command(
         command.extend(["--cookies-from-browser", browser])
 
     command.append("--yes-playlist" if playlist else "--no-playlist")
-    command.append(url)
+    command.extend(["--", url])
     return command
 
 
@@ -169,25 +176,30 @@ def download_audio_from_url(
     browser: Optional[str] = None,
     embed_metadata: bool = True,
     embed_thumbnail: bool = False,
+    on_output: Callable[[str], None] = print,
+    cancelled: Optional[Callable[[], bool]] = None,
 ) -> int:
+    configure_bundled_tools()
+    if cancelled and cancelled():
+        return 130
     if not url or not url.strip():
-        print("\n❌ URL mancante.")
+        on_output("\n❌ URL mancante.")
         return 2
 
     yt_dlp_path = shutil.which("yt-dlp")
     if not yt_dlp_path:
-        print("\n❌ yt-dlp non è installato.\nSu macOS: brew install yt-dlp")
+        on_output("\n❌ yt-dlp non è installato.\nSu macOS: brew install yt-dlp")
         return 1
 
     if not shutil.which("ffmpeg"):
-        print("\n❌ ffmpeg non è installato.\nSu macOS: brew install ffmpeg")
+        on_output("\n❌ ffmpeg non è installato.\nSu macOS: brew install ffmpeg")
         return 1
 
     folder = _resolve_output_folder(output_folder)
     try:
         folder.mkdir(parents=True, exist_ok=True)
     except OSError as error:
-        print(f"\n❌ Impossibile creare la cartella di output {folder}: {error}")
+        on_output(f"\n❌ Impossibile creare la cartella di output {folder}: {error}")
         return 1
 
     command = build_command(
@@ -202,12 +214,12 @@ def download_audio_from_url(
     )
 
     mode = "playlist" if playlist else "brano"
-    print(f"\n🎵 Potube — download {mode}")
-    print(f"🎚️ MP3: {quality} kbps")
-    print(f"📁 Output: {folder}")
+    on_output(f"\n🎵 Potube — download {mode}")
+    on_output(f"🎚️ MP3: {quality} kbps")
+    on_output(f"📁 Output: {folder}")
     if browser:
-        print(f"🍪 Cookie browser: {browser}")
-    print()
+        on_output(f"🍪 Cookie browser: {browser}")
+    on_output()
 
     recent_output: deque[str] = deque(maxlen=100)
     process: Optional[subprocess.Popen[str]] = None
@@ -219,29 +231,36 @@ def download_audio_from_url(
             stderr=subprocess.STDOUT,
             text=True,
             bufsize=1,
+            encoding="utf-8",
+            errors="replace",
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
 
         if process.stdout is not None:
             for line in process.stdout:
-                print(line, end="")
+                on_output(line.rstrip())
+                if cancelled and cancelled():
+                    process.terminate()
+                    process.wait()
+                    return 130
                 recent_output.append(line)
 
         return_code = process.wait()
     except KeyboardInterrupt:
         if process and process.poll() is None:
             process.terminate()
-        print("\n\n⏹️ Download annullato.")
+        on_output("\n\n⏹️ Download annullato.")
         return 130
     except OSError as error:
-        print(f"\n❌ Impossibile avviare yt-dlp: {error}")
+        on_output(f"\n❌ Impossibile avviare yt-dlp: {error}")
         return 1
 
     if return_code != 0:
-        print("\n❌ Download non riuscito.")
+        on_output("\n❌ Download non riuscito.")
         for hint in failure_hints("".join(recent_output), browser=browser):
-            print(f"   • {hint}")
-        print("   • Diagnostica ambiente: potube --doctor")
+            on_output(f"   • {hint}")
+        on_output("   • Diagnostica ambiente: potube --doctor")
         return return_code or 1
 
-    print(f"\n✅ Download completato.\n📁 {folder}")
+    on_output(f"\n✅ Download completato.\n📁 {folder}")
     return 0
