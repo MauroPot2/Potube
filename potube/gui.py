@@ -8,7 +8,8 @@ import queue
 import re
 import threading
 import tkinter as tk
-from tkinter import ttk, filedialog
+from tkinter import filedialog
+import customtkinter as ctk
 from urllib.parse import urlsplit
 
 from potube.downloader import download_audio_from_url, default_output_folder, SUPPORTED_QUALITIES
@@ -35,12 +36,12 @@ def load_settings():
         return {}
 
 
-def save_settings(folder, quality):
+def save_settings(folder, quality, theme=None):
     try:
         path = settings_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         temp = path.with_suffix(".tmp")
-        temp.write_text(json.dumps({"folder": folder, "quality": quality}), encoding="utf-8")
+        temp.write_text(json.dumps({"folder": folder, "quality": quality, "theme": theme or ctk.get_appearance_mode()}), encoding="utf-8")
         temp.replace(path)
     except OSError:
         pass
@@ -49,57 +50,105 @@ def save_settings(folder, quality):
 def main():
     smoke_test = "--smoke-test" in sys.argv
     settings = load_settings()
-    root = tk.Tk()
-    root.title(f"PoTube Desktop — {__version__}")
-    root.geometry("640x510")
-    root.minsize(540, 470)
-    style = ttk.Style(root)
-    style.theme_use("clam")
-    style.configure("TButton", padding=8)
-    style.configure("Heading.TLabel", font=("Segoe UI", 22, "bold"))
-    frame = ttk.Frame(root, padding=24)
-    frame.pack(fill="both", expand=True)
-    frame.columnconfigure(0, weight=1)
-    ttk.Label(frame, text="PoTube", style="Heading.TLabel").grid(row=0, column=0, sticky="w")
-    ttk.Label(frame, text="Converti in MP3 i contenuti autorizzati.").grid(row=1, column=0, sticky="w", pady=(0, 16))
+    theme = settings.get("theme", "Dark")
+    ctk.set_appearance_mode(theme if theme in ("Light", "Dark") else "Dark")
+    ctk.set_default_color_theme("blue")
+    root = ctk.CTk()
+    root.title(f"PoTube — {__version__}")
+    root.geometry("700x590")
+    root.minsize(600, 550)
+    accent = ("#C52E42", "#DC4054")
+    hover = ("#A92135", "#B72B40")
+    muted = ("#5E6470", "#A4A8B2")
+    surface = ("#FFFFFF", "#24252B")
+    secondary = ("#E8EAF0", "#363840")
+    ink = ("#22242A", "#F1F2F5")
+    frame = ctk.CTkScrollableFrame(root, fg_color="transparent", corner_radius=0)
+    frame.pack(fill="both", expand=True, padx=22, pady=16)
+    frame.grid_columnconfigure(0, weight=1)
     url = tk.StringVar()
     folder = tk.StringVar(value=str(settings.get("folder") or default_output_folder()))
     quality = tk.StringVar(value=settings.get("quality") if settings.get("quality") in SUPPORTED_QUALITIES else "192")
     playlist = tk.BooleanVar()
     cover = tk.BooleanVar()
-    status = tk.StringVar(value="Pronto")
-    progress = tk.DoubleVar()
+    status = tk.StringVar(value="Pronto per il download")
+    percent = tk.StringVar(value="0%")
     events = queue.Queue()
     stop = threading.Event()
     busy = False
-    ttk.Label(frame, text="Link YouTube").grid(row=2, column=0, sticky="w")
-    entry = ttk.Entry(frame, textvariable=url)
-    entry.grid(row=3, column=0, sticky="ew", pady=(4, 12))
+    header = ctk.CTkFrame(frame, fg_color="transparent")
+    header.grid(row=0, column=0, sticky="ew", pady=(0,16))
+    header.grid_columnconfigure(1, weight=1)
+    ctk.CTkLabel(header, text="P", width=48, height=48, corner_radius=12,
+                 fg_color=accent, text_color="white", font=ctk.CTkFont(size=28, weight="bold")).grid(row=0,column=0,rowspan=2,padx=(0,12))
+    ctk.CTkLabel(header, text="PoTube", font=ctk.CTkFont(size=28, weight="bold")).grid(row=0,column=1,sticky="w")
+    ctk.CTkLabel(header, text="Audio downloader", text_color=muted).grid(row=1,column=1,sticky="w")
+    def change_theme(value):
+        ctk.set_appearance_mode(value)
+        save_settings(folder.get(), quality.get(), value)
+    theme_picker = ctk.CTkSegmentedButton(header, values=["Light","Dark"], command=change_theme, selected_color=accent, selected_hover_color=hover)
+    theme_picker.grid(row=0,column=2,rowspan=2,sticky="e")
+    theme_picker.set(ctk.get_appearance_mode())
+    card = ctk.CTkFrame(frame, fg_color=surface, corner_radius=16)
+    card.grid(row=1,column=0,sticky="ew")
+    card.grid_columnconfigure(0,weight=1)
+    ctk.CTkLabel(card,text="Nuovo download",font=ctk.CTkFont(size=20,weight="bold")).grid(row=0,column=0,columnspan=2,sticky="w",padx=18,pady=(16,0))
+    ctk.CTkLabel(card,text="Scarica solo contenuti autorizzati.",text_color=muted).grid(row=1,column=0,columnspan=2,sticky="w",padx=18,pady=(0,10))
+    ctk.CTkLabel(card,text="Link YouTube",text_color=muted).grid(row=2,column=0,sticky="w",padx=18)
+    entry = ctk.CTkEntry(card,textvariable=url,height=40,corner_radius=9)
+    entry.grid(row=3,column=0,sticky="ew",padx=(18,8),pady=(3,10))
     def paste():
         try:
             url.set(root.clipboard_get().strip())
         except tk.TclError:
             pass
-    ttk.Button(frame, text="Incolla", command=paste).grid(row=3, column=1, padx=(8,0), sticky="n")
-    ttk.Label(frame, text="Cartella di destinazione").grid(row=4, column=0, sticky="w")
-    ttk.Entry(frame, textvariable=folder).grid(row=5, column=0, sticky="ew", pady=(4, 12))
+    paste_button = ctk.CTkButton(card,text="Incolla",width=88,height=40,fg_color=secondary,text_color=ink,hover_color=("#D5D8E0","#454852"),command=paste)
+    paste_button.grid(row=3,column=1,padx=(0,18),pady=(3,10))
+    ctk.CTkLabel(card,text="Qualità MP3 · kbps",text_color=muted).grid(row=4,column=0,sticky="w",padx=18)
+    quality_picker = ctk.CTkSegmentedButton(card,values=list(SUPPORTED_QUALITIES),variable=quality,selected_color=accent,selected_hover_color=hover,height=34)
+    quality_picker.grid(row=5,column=0,columnspan=2,sticky="ew",padx=18,pady=(3,10))
+    options = ctk.CTkFrame(card,fg_color="transparent")
+    options.grid(row=6,column=0,columnspan=2,sticky="ew",padx=18,pady=(0,10))
+    cover_switch = ctk.CTkSwitch(options,text="Copertina",variable=cover,progress_color=accent)
+    cover_switch.pack(side="left",padx=(0,20))
+    playlist_switch = ctk.CTkSwitch(options,text="Playlist",variable=playlist,progress_color=accent)
+    playlist_switch.pack(side="left")
+    ctk.CTkLabel(card,text="Destinazione",text_color=muted).grid(row=7,column=0,sticky="w",padx=18)
+    folder_entry = ctk.CTkEntry(card,textvariable=folder,height=38)
+    folder_entry.grid(row=8,column=0,sticky="ew",padx=(18,8),pady=(3,12))
     def browse():
-        selected = filedialog.askdirectory()
+        selected = filedialog.askdirectory(parent=root)
         if selected:
             folder.set(selected)
-    ttk.Button(frame, text="Sfoglia", command=browse).grid(row=5, column=1, padx=(8,0), sticky="n")
-    options = ttk.Frame(frame)
-    options.grid(row=6, column=0, columnspan=2, sticky="ew", pady=4)
-    ttk.Label(options, text="MP3 kbps").pack(side="left")
-    ttk.Combobox(options, textvariable=quality, values=SUPPORTED_QUALITIES, state="readonly", width=6).pack(side="left", padx=8)
-    ttk.Checkbutton(options, text="Playlist", variable=playlist).pack(side="left", padx=8)
-    ttk.Checkbutton(options, text="Copertina", variable=cover).pack(side="left")
-    bar = ttk.Progressbar(frame, variable=progress, maximum=100)
-    bar.grid(row=8, column=0, columnspan=2, sticky="ew", pady=(12, 4))
-    ttk.Label(frame, textvariable=status, wraplength=550).grid(row=9, column=0, columnspan=2, sticky="w")
-    log = tk.Text(frame, height=7, wrap="word", state="disabled", font=("Consolas", 9))
-    log.grid(row=10, column=0, columnspan=2, sticky="nsew", pady=8)
-    frame.rowconfigure(10, weight=1)
+    browse_button = ctk.CTkButton(card,text="Sfoglia",width=88,height=38,fg_color=secondary,text_color=ink,hover_color=("#D5D8E0","#454852"),command=browse)
+    browse_button.grid(row=8,column=1,padx=(0,18),pady=(3,12))
+    state_card = ctk.CTkFrame(frame,fg_color=surface,corner_radius=16)
+    state_card.grid(row=2,column=0,sticky="ew",pady=(12,0))
+    state_card.grid_columnconfigure(0,weight=1)
+    ctk.CTkLabel(state_card,textvariable=status,font=ctk.CTkFont(size=14,weight="bold"),wraplength=430).grid(row=0,column=0,sticky="w",padx=16,pady=(12,3))
+    ctk.CTkLabel(state_card,textvariable=percent,text_color=muted).grid(row=0,column=1,sticky="e",padx=16,pady=(12,3))
+    bar = ctk.CTkProgressBar(state_card,progress_color=accent,height=7)
+    bar.set(0)
+    bar.grid(row=1,column=0,columnspan=2,sticky="ew",padx=16,pady=(4,12))
+    log = ctk.CTkTextbox(frame,height=155,wrap="word",state="disabled",font=ctk.CTkFont(family="Courier",size=12))
+    log_visible = False
+    def toggle_log():
+        nonlocal log_visible
+        log_visible = not log_visible
+        if log_visible:
+            log.grid(row=4,column=0,sticky="ew",pady=(4,8))
+        else:
+            log.grid_remove()
+        details.configure(text="Nascondi dettagli" if log_visible else "Mostra dettagli tecnici")
+    footer = ctk.CTkFrame(frame,fg_color="transparent")
+    footer.grid(row=3,column=0,sticky="ew",pady=(8,0))
+    details = ctk.CTkButton(footer,text="Mostra dettagli tecnici",fg_color="transparent",text_color=muted,hover_color=secondary,command=toggle_log)
+    details.pack(side="left")
+    ctk.CTkLabel(footer,text=f"by MauroPot · {__version__}",text_color=muted).pack(side="right")
+    fields = [entry, folder_entry, paste_button, browse_button, quality_picker, cover_switch, playlist_switch]
+    def lock_fields(locked):
+        for widget in fields:
+            widget.configure(state="disabled" if locked else "normal")
     def start():
         nonlocal busy
         if busy:
@@ -118,7 +167,10 @@ def main():
         stop.clear()
         bar.stop()
         bar.configure(mode="determinate")
-        progress.set(0)
+        bar.set(0)
+        bar.configure(progress_color=accent)
+        percent.set("0%")
+        lock_fields(True)
         status.set("Download in corso...")
         launch.configure(state="disabled")
         cancel.configure(state="normal")
@@ -141,11 +193,18 @@ def main():
                 bar.stop()
                 bar.configure(mode="determinate")
                 busy = False
+                lock_fields(False)
                 launch.configure(state="normal")
                 cancel.configure(state="disabled")
                 status.set("Completato" if value == 0 else "Annullato" if value == 130 else "Errore: consulta il log.")
                 if value == 0:
-                    progress.set(100)
+                    bar.set(1)
+                    bar.configure(progress_color=("#16834B","#43C980"))
+                    percent.set("100%")
+                elif value != 130:
+                    bar.configure(progress_color=accent)
+                    if not log_visible:
+                        toggle_log()
             else:
                 log.configure(state="normal")
                 log.insert("end", value + "\n")
@@ -154,15 +213,19 @@ def main():
                 log.see("end")
                 log.configure(state="disabled")
                 match = re.search(r"\\[download\\]\\s+(\\d+(?:\\.\\d+)?)%", value)
+                if stop.is_set():
+                    continue
                 if match:
                     bar.stop()
                     bar.configure(mode="determinate")
-                    progress.set(float(match.group(1)))
+                    bar.set(min(1, float(match.group(1))/100))
+                    percent.set(f"{match.group(1)}%")
                     status.set(f"Download del file: {match.group(1)}%")
                 elif value.startswith(("[ExtractAudio]", "[Metadata]", "[EmbedThumbnail]")):
                     status.set("Elaborazione MP3...")
                     bar.configure(mode="indeterminate")
-                    bar.start(15)
+                    percent.set("…")
+                    bar.start()
         root.after(100, poll)
     def open_folder():
         from pathlib import Path
@@ -177,17 +240,17 @@ def main():
             os.startfile(str(path))
         else:
             subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(path)])
-    buttons = ttk.Frame(frame)
-    buttons.grid(row=7, column=0, columnspan=2, sticky="ew", pady=8)
-    launch = ttk.Button(buttons, text="Scarica MP3", command=start)
-    launch.pack(side="left", fill="x", expand=True)
+    launch = ctk.CTkButton(card,text="Scarica MP3",height=44,corner_radius=10,fg_color=accent,hover_color=hover,font=ctk.CTkFont(size=15,weight="bold"),command=start)
+    launch.grid(row=9,column=0,columnspan=2,sticky="ew",padx=18,pady=(0,16))
+    actions = ctk.CTkFrame(state_card,fg_color="transparent")
+    actions.grid(row=2,column=0,columnspan=2,sticky="ew",padx=16,pady=(0,12))
     def request_cancel():
         stop.set()
         status.set("Annullamento in corso...")
         cancel.configure(state="disabled")
-    cancel = ttk.Button(buttons, text="Annulla", command=request_cancel, state="disabled")
-    cancel.pack(side="left", padx=6)
-    ttk.Button(buttons, text="Apri cartella", command=open_folder).pack(side="left")
+    cancel = ctk.CTkButton(actions,text="Annulla",command=request_cancel,state="disabled",fg_color=secondary,text_color=ink,hover_color=("#D5D8E0","#454852"))
+    cancel.pack(side="left")
+    ctk.CTkButton(actions,text="Apri cartella",command=open_folder,fg_color=secondary,text_color=ink,hover_color=("#D5D8E0","#454852")).pack(side="right")
     def close():
         if busy:
             stop.set()
