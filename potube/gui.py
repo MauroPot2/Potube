@@ -2,6 +2,7 @@
 import os
 import sys
 import json
+from datetime import datetime
 from pathlib import Path
 from potube import __version__
 import queue
@@ -12,7 +13,7 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from urllib.parse import urlsplit
 
-from potube.downloader import download_audio_from_url, default_output_folder, SUPPORTED_QUALITIES, configure_bundled_tools
+from potube.downloader import download_audio_from_url, default_output_folder, SUPPORTED_QUALITIES, configure_bundled_tools, doctor
 from potube.updater import check_updates, install_update, rollback, update_suggested
 
 def valid_url(value):
@@ -79,6 +80,9 @@ def main():
     busy = False
     updating = False
     recent = []
+    retry_args = None
+    retry_requested = False
+    active_args = None
     header = ctk.CTkFrame(frame, fg_color="transparent")
     header.grid(row=0, column=0, sticky="ew", pady=(0,16))
     header.grid_columnconfigure(1, weight=1)
@@ -152,8 +156,8 @@ def main():
     def lock_fields(locked):
         for widget in fields:
             widget.configure(state="disabled" if locked else "normal")
-    def start():
-        nonlocal busy
+    def start(args_override=None):
+        nonlocal busy, active_args, retry_args
         if busy or updating:
             return
         recent.clear()
@@ -163,6 +167,11 @@ def main():
             return
         args = dict(url=link, quality=quality.get(), playlist=playlist.get(),
                     output_folder=folder.get(), embed_thumbnail=cover.get())
+        if args_override is not None:
+            args = args_override
+        active_args = args.copy()
+        retry_args = None
+        retry_button.configure(state="disabled")
         save_settings(folder.get(), quality.get())
         log.configure(state="normal")
         log.delete("1.0", "end")
@@ -179,6 +188,7 @@ def main():
         launch.configure(state="disabled")
         update_button.configure(state="disabled")
         rollback_button.configure(state="disabled")
+        diagnostics_button.configure(state="disabled")
         cancel.configure(state="normal")
         def worker():
             try:
@@ -189,7 +199,7 @@ def main():
             events.put(("done", code))
         threading.Thread(target=worker, daemon=True).start()
     def poll():
-        nonlocal busy, updating
+        nonlocal busy, updating, retry_args, retry_requested
         for _ in range(100):
             try:
                 kind, value = events.get_nowait()
@@ -197,12 +207,24 @@ def main():
                 break
             if kind == "update_check":
                 current, latest, available = value
-                if available and messagebox.askyesno("Aggiornamento yt-dlp", f"Installato: {current or 'non presente'}\nDisponibile: {latest}\nInstallare il motore ufficiale verificato?", parent=root):
-                    run_update(lambda: install_update(latest, lambda line: events.put(("update_log", line))))
+                if available and confirm("Aggiornamento yt-dlp", f"Installato: {current or 'non presente'}\nDisponibile: {latest}\nInstallare il motore ufficiale verificato?", "Aggiorna"):
+                    run_update(lambda: install_update(latest, lambda line: events.put(("update_log", line)), lambda p: events.put(("update_progress", p))))
                 else:
                     finish_update("Aggiornamento non eseguito" if available else f"yt-dlp aggiornato: {latest}")
             elif kind == "update_done":
-                finish_update(value)
+                changed, message = value
+                retry = retry_args if changed and retry_requested else None
+                finish_update(message)
+                if retry is not None:
+                    start(retry)
+            elif kind == "diagnostics":
+                finish_update("Diagnostica completata")
+                show_text("Diagnostica", value)
+            elif kind == "update_progress":
+                bar.stop()
+                bar.configure(mode="determinate")
+                bar.set(value / 100)
+                percent.set(f"{value}%")
             elif kind == "update_error":
                 finish_update("Aggiornamento non riuscito")
                 messagebox.showerror("PoTube", str(value), parent=root)
@@ -216,18 +238,22 @@ def main():
                 launch.configure(state="normal")
                 update_button.configure(state="normal")
                 rollback_button.configure(state="normal")
+                diagnostics_button.configure(state="normal")
                 cancel.configure(state="disabled")
                 status.set("Completato" if value == 0 else "Annullato" if value == 130 else "Errore: consulta il log.")
                 if value == 0:
                     bar.set(1)
                     bar.configure(progress_color=("#16834B","#43C980"))
                     percent.set("100%")
+                    record_history(active_args)
                 elif value != 130:
                     bar.configure(progress_color=accent)
                     if not log_visible:
                         toggle_log()
                     if update_suggested("\n".join(recent)):
                         status.set("Possibile incompatibilità: verifica aggiornamenti")
+                        retry_args = active_args
+                        retry_button.configure(state="normal")
             else:
                 recent.append(value)
                 if len(recent) > 100:
@@ -278,12 +304,15 @@ def main():
     cancel.pack(side="left")
     ctk.CTkButton(actions,text="Apri cartella",command=open_folder,fg_color=secondary,text_color=ink,hover_color=("#D5D8E0","#454852")).pack(side="right")
     def finish_update(message):
-        nonlocal updating
+        nonlocal updating, retry_requested
         updating = False
+        retry_requested = False
         lock_fields(False)
         launch.configure(state="normal")
         update_button.configure(state="normal")
         rollback_button.configure(state="normal")
+        diagnostics_button.configure(state="normal")
+        retry_button.configure(state="normal" if retry_args else "disabled")
         bar.stop()
         bar.configure(mode="determinate")
         bar.set(0)
@@ -294,7 +323,7 @@ def main():
         def worker():
             try:
                 changed = action()
-                events.put(("update_done", "Operazione completata. Puoi riprovare il download." if changed else "Nessuna modifica necessaria."))
+                events.put(("update_done", (changed, "Operazione completata. Puoi riprovare il download." if changed else "Nessuna modifica necessaria.")))
             except Exception as exc:
                 events.put(("update_error", str(exc)))
         threading.Thread(target=worker, daemon=True).start()
@@ -308,15 +337,19 @@ def main():
         launch.configure(state="disabled")
         update_button.configure(state="disabled")
         rollback_button.configure(state="disabled")
+        diagnostics_button.configure(state="disabled")
+        retry_button.configure(state="disabled")
         status.set("Verifica del motore yt-dlp...")
         percent.set("…")
         bar.configure(mode="indeterminate", progress_color=accent)
         bar.start()
         return True
 
-    def check_engine():
+    def check_engine(retry=False):
+        nonlocal retry_requested
         if not begin_update():
             return
+        retry_requested = retry
         def worker():
             try:
                 configure_bundled_tools()
@@ -328,7 +361,7 @@ def main():
     def restore_engine():
         if busy or updating:
             return
-        if messagebox.askyesno("PoTube", "Ripristinare il motore precedente?", parent=root) and begin_update():
+        if confirm("Ripristino", "Ripristinare il motore precedente?", "Ripristina") and begin_update():
             configure_bundled_tools()
             run_update(rollback)
 
@@ -340,6 +373,84 @@ def main():
     rollback_button = ctk.CTkButton(maintenance, text="Ripristina motore", command=restore_engine,
                                     fg_color=secondary, text_color=ink, hover_color=("#D5D8E0","#454852"))
     rollback_button.pack(side="right")
+    def confirm(title, body, action):
+        dialog = ctk.CTkToplevel(root)
+        dialog.title(title)
+        dialog.geometry("430x240")
+        dialog.transient(root)
+        answer = [False]
+        ctk.CTkLabel(dialog, text=title, font=ctk.CTkFont(size=20, weight="bold")).pack(anchor="w", padx=24, pady=(22,8))
+        ctk.CTkLabel(dialog, text=body, wraplength=380, justify="left").pack(anchor="w", padx=24)
+        buttons = ctk.CTkFrame(dialog, fg_color="transparent")
+        buttons.pack(side="bottom", fill="x", padx=24, pady=20)
+        def accept():
+            answer[0] = True
+            dialog.destroy()
+        ctk.CTkButton(buttons, text="Annulla", command=dialog.destroy, fg_color=secondary, text_color=ink).pack(side="left")
+        ctk.CTkButton(buttons, text=action, command=accept, fg_color=accent, hover_color=hover).pack(side="right")
+        dialog.wait_visibility()
+        dialog.grab_set()
+        root.wait_window(dialog)
+        return answer[0]
+
+    def show_text(title, value):
+        dialog = ctk.CTkToplevel(root)
+        dialog.title(title)
+        dialog.geometry("570x400")
+        dialog.transient(root)
+        content = ctk.CTkTextbox(dialog, wrap="word")
+        content.pack(fill="both", expand=True, padx=16, pady=16)
+        content.insert("1.0", value)
+        content.configure(state="disabled")
+        ctk.CTkButton(dialog, text="Chiudi", command=dialog.destroy, fg_color=accent).pack(pady=(0,16))
+
+    def history_path():
+        return settings_path().with_name("history.json")
+
+    def load_history():
+        try:
+            data = json.loads(history_path().read_text(encoding="utf-8"))
+            return data if isinstance(data, list) else []
+        except (OSError, ValueError):
+            return []
+
+    def record_history(args):
+        if not args:
+            return
+        try:
+            path = history_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            items = [{"date": datetime.now().isoformat(timespec="minutes"), "quality": args["quality"], "playlist": args["playlist"]}] + load_history()
+            temp = path.with_suffix(".tmp")
+            temp.write_text(json.dumps(items[:30]), encoding="utf-8")
+            temp.replace(path)
+        except OSError:
+            pass
+
+    def show_history():
+        rows = [f"{item.get('date', '')}  ·  MP3 {item.get('quality', '')} kbps  ·  {'Playlist' if item.get('playlist') else 'Singolo'}" for item in load_history() if isinstance(item, dict)]
+        show_text("Storico locale", "\n".join(rows) or "Nessun download registrato.")
+
+    def diagnostics():
+        if not begin_update():
+            return
+        def worker():
+            try:
+                lines = []
+                doctor(folder_value, on_output=lines.append)
+                events.put(("diagnostics", "\n".join(lines)))
+            except Exception as exc:
+                events.put(("update_error", str(exc)))
+        folder_value = folder.get()
+        threading.Thread(target=worker, daemon=True).start()
+
+    more = ctk.CTkFrame(frame, fg_color="transparent")
+    more.grid(row=6, column=0, sticky="ew", pady=(0,8))
+    diagnostics_button = ctk.CTkButton(more, text="Diagnostica", command=diagnostics, fg_color=secondary, text_color=ink)
+    diagnostics_button.pack(side="left")
+    ctk.CTkButton(more, text="Storico", command=show_history, fg_color=secondary, text_color=ink).pack(side="right")
+    retry_button = ctk.CTkButton(frame, text="Aggiorna e riprova", command=lambda: check_engine(True), fg_color=accent, state="disabled")
+    retry_button.grid(row=7, column=0, sticky="ew", pady=(0,8))
     def close():
         if updating:
             messagebox.showinfo("PoTube", "Attendi la fine dell’aggiornamento prima di chiudere.", parent=root)
