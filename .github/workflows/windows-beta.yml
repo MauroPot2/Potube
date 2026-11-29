@@ -51,7 +51,9 @@ jobs:
           python -m potube --version | Out-File dist/PoTube/VERSIONS.txt
           & dist/PoTube/tools/yt-dlp.exe --version | Out-File dist/PoTube/VERSIONS.txt -Append
           & dist/PoTube/tools/ffmpeg.exe -version | Select-Object -First 1 | Out-File dist/PoTube/VERSIONS.txt -Append
-          Get-ChildItem dist/PoTube -Recurse -File | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring((Resolve-Path dist/PoTube).Path.Length + 1))" } | Out-File dist/PoTube/SHA256SUMS.txt
+          $root = (Resolve-Path dist/PoTube).Path
+          $hashes = Get-ChildItem $root -Recurse -File | Where-Object { $_.FullName -ne (Join-Path $root "SHA256SUMS.txt") } | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring($root.Length + 1))" }
+          $hashes | Out-File (Join-Path $root "SHA256SUMS.txt") -Encoding utf8
       - uses: actions/upload-artifact@v4
         with:
           name: PoTube-Windows-x64-1.3.0b2
