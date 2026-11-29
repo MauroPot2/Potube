@@ -69,13 +69,23 @@ def version_key(value):
     return tuple(map(int, value.split(".")))
 
 
-def fetch(url, limit):
+def fetch(url, limit, on_progress=None):
     request = urllib.request.Request(url, headers={"User-Agent": "PoTube-updater", "Accept": "*/*"})
     with urllib.request.urlopen(request, timeout=25) as response:
-        data = response.read(limit + 1)
+        total = int(response.headers.get("Content-Length") or 0)
+        data = bytearray()
+        while True:
+            chunk = response.read(256 * 1024)
+            if not chunk:
+                break
+            data.extend(chunk)
+            if len(data) > limit:
+                raise RuntimeError("Risposta troppo grande.")
+            if on_progress and total > 0:
+                on_progress(min(100, int(len(data) * 100 / total)))
     if len(data) > limit:
         raise RuntimeError("Risposta troppo grande.")
-    return data
+    return bytes(data)
 
 
 def latest_version():
@@ -102,7 +112,7 @@ def expected_hash(manifest, name):
     raise RuntimeError("Checksum ufficiale mancante.")
 
 
-def install_update(version, on_output=print):
+def install_update(version, on_output=print, on_progress=None):
     if not VERSION.fullmatch(version):
         raise ValueError("Versione non valida.")
     try:
@@ -116,7 +126,7 @@ def install_update(version, on_output=print):
     on_output("Scaricamento checksum ufficiale...")
     digest = expected_hash(fetch(f"{base}/SHA2-256SUMS", 1024 * 1024), name)
     on_output("Scaricamento motore yt-dlp...")
-    data = fetch(f"{base}/{name}", MAX_BINARY)
+    data = fetch(f"{base}/{name}", MAX_BINARY, on_progress) if on_progress else fetch(f"{base}/{name}", MAX_BINARY)
     if hashlib.sha256(data).hexdigest() != digest:
         raise RuntimeError("Checksum non valido. Aggiornamento annullato.")
     target = managed_path()
@@ -139,7 +149,7 @@ def install_update(version, on_output=print):
 
 def rollback():
     target = managed_path()
-    backup = target.with_name(target.name + ".previous")
+    backup = target.with_name(target.stem + ".previous" + target.suffix)
     if backup.is_file():
         read_version(backup)
         os.replace(backup, target)
