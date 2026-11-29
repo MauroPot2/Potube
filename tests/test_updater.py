@@ -43,3 +43,18 @@ class UpdaterTests(unittest.TestCase):
                 self.assertEqual(target.read_bytes(), data)
                 self.assertTrue(updater.rollback())
             self.assertEqual(target.read_bytes(), b"old")
+
+    def test_progress_keeps_verified_install(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "yt-dlp.exe"
+            payload = b"new"
+            manifest = (hashlib.sha256(payload).hexdigest() + "  yt-dlp.exe").encode()
+            progress = []
+            def fake_fetch(url, limit, on_progress=None):
+                if on_progress:
+                    on_progress(100)
+                return manifest if url.endswith("SHA2-256SUMS") else payload
+            with patch.object(updater, "managed_path", return_value=target), patch.object(updater, "read_version", side_effect=[None, "2026.02.01"]), patch.object(updater, "asset_name", return_value="yt-dlp.exe"), patch.object(updater, "fetch", side_effect=fake_fetch):
+                self.assertTrue(updater.install_update("2026.02.01", lambda _: None, progress.append))
+            self.assertEqual(progress, [100])
+            self.assertEqual(target.read_bytes(), payload)
