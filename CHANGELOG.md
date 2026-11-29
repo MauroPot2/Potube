@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.0b3
+
+- nuova interfaccia CustomTkinter con tema chiaro/scuro e accento rosso
+- selettore qualità a segmenti, opzioni a interruttore e log espandibile
+- stato del download e conversione distinti, campi bloccati durante il download
+- preferenza tema salvata localmente
+- packaging Windows con risorse CustomTkinter
+- downloader invariato rispetto alla beta 2
+
 ## 1.3.0b2
 
 - correzione callback di download GUI
