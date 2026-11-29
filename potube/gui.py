@@ -8,11 +8,12 @@ import queue
 import re
 import threading
 import tkinter as tk
-from tkinter import filedialog
+from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from urllib.parse import urlsplit
 
-from potube.downloader import download_audio_from_url, default_output_folder, SUPPORTED_QUALITIES
+from potube.downloader import download_audio_from_url, default_output_folder, SUPPORTED_QUALITIES, configure_bundled_tools
+from potube.updater import check_updates, install_update, rollback, update_suggested
 
 def valid_url(value):
     try:
@@ -76,6 +77,8 @@ def main():
     events = queue.Queue()
     stop = threading.Event()
     busy = False
+    updating = False
+    recent = []
     header = ctk.CTkFrame(frame, fg_color="transparent")
     header.grid(row=0, column=0, sticky="ew", pady=(0,16))
     header.grid_columnconfigure(1, weight=1)
@@ -151,8 +154,9 @@ def main():
             widget.configure(state="disabled" if locked else "normal")
     def start():
         nonlocal busy
-        if busy:
+        if busy or updating:
             return
+        recent.clear()
         link = url.get().strip()
         if not valid_url(link) or not folder.get().strip():
             status.set("Inserisci un link YouTube valido e una cartella.")
@@ -173,6 +177,8 @@ def main():
         lock_fields(True)
         status.set("Download in corso...")
         launch.configure(state="disabled")
+        update_button.configure(state="disabled")
+        rollback_button.configure(state="disabled")
         cancel.configure(state="normal")
         def worker():
             try:
@@ -183,18 +189,33 @@ def main():
             events.put(("done", code))
         threading.Thread(target=worker, daemon=True).start()
     def poll():
-        nonlocal busy
+        nonlocal busy, updating
         for _ in range(100):
             try:
                 kind, value = events.get_nowait()
             except queue.Empty:
                 break
-            if kind == "done":
+            if kind == "update_check":
+                current, latest, available = value
+                if available and messagebox.askyesno("Aggiornamento yt-dlp", f"Installato: {current or 'non presente'}\nDisponibile: {latest}\nInstallare il motore ufficiale verificato?", parent=root):
+                    run_update(lambda: install_update(latest, lambda line: events.put(("update_log", line))))
+                else:
+                    finish_update("Aggiornamento non eseguito" if available else f"yt-dlp aggiornato: {latest}")
+            elif kind == "update_done":
+                finish_update(value)
+            elif kind == "update_error":
+                finish_update("Aggiornamento non riuscito")
+                messagebox.showerror("PoTube", str(value), parent=root)
+            elif kind == "update_log":
+                status.set(value)
+            elif kind == "done":
                 bar.stop()
                 bar.configure(mode="determinate")
                 busy = False
                 lock_fields(False)
                 launch.configure(state="normal")
+                update_button.configure(state="normal")
+                rollback_button.configure(state="normal")
                 cancel.configure(state="disabled")
                 status.set("Completato" if value == 0 else "Annullato" if value == 130 else "Errore: consulta il log.")
                 if value == 0:
@@ -205,7 +226,12 @@ def main():
                     bar.configure(progress_color=accent)
                     if not log_visible:
                         toggle_log()
+                    if update_suggested("\n".join(recent)):
+                        status.set("Possibile incompatibilità: verifica aggiornamenti")
             else:
+                recent.append(value)
+                if len(recent) > 100:
+                    recent.pop(0)
                 log.configure(state="normal")
                 log.insert("end", value + "\n")
                 if int(log.index("end-1c").split(".")[0]) > 500:
@@ -251,7 +277,73 @@ def main():
     cancel = ctk.CTkButton(actions,text="Annulla",command=request_cancel,state="disabled",fg_color=secondary,text_color=ink,hover_color=("#D5D8E0","#454852"))
     cancel.pack(side="left")
     ctk.CTkButton(actions,text="Apri cartella",command=open_folder,fg_color=secondary,text_color=ink,hover_color=("#D5D8E0","#454852")).pack(side="right")
+    def finish_update(message):
+        nonlocal updating
+        updating = False
+        lock_fields(False)
+        launch.configure(state="normal")
+        update_button.configure(state="normal")
+        rollback_button.configure(state="normal")
+        bar.stop()
+        bar.configure(mode="determinate")
+        bar.set(0)
+        percent.set("0%")
+        status.set(message)
+
+    def run_update(action):
+        def worker():
+            try:
+                changed = action()
+                events.put(("update_done", "Operazione completata. Puoi riprovare il download." if changed else "Nessuna modifica necessaria."))
+            except Exception as exc:
+                events.put(("update_error", str(exc)))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def begin_update():
+        nonlocal updating
+        if busy or updating:
+            return False
+        updating = True
+        lock_fields(True)
+        launch.configure(state="disabled")
+        update_button.configure(state="disabled")
+        rollback_button.configure(state="disabled")
+        status.set("Verifica del motore yt-dlp...")
+        percent.set("…")
+        bar.configure(mode="indeterminate", progress_color=accent)
+        bar.start()
+        return True
+
+    def check_engine():
+        if not begin_update():
+            return
+        def worker():
+            try:
+                configure_bundled_tools()
+                events.put(("update_check", check_updates()))
+            except Exception as exc:
+                events.put(("update_error", str(exc)))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def restore_engine():
+        if busy or updating:
+            return
+        if messagebox.askyesno("PoTube", "Ripristinare il motore precedente?", parent=root) and begin_update():
+            configure_bundled_tools()
+            run_update(rollback)
+
+    maintenance = ctk.CTkFrame(frame, fg_color="transparent")
+    maintenance.grid(row=5, column=0, sticky="ew", pady=(4,8))
+    update_button = ctk.CTkButton(maintenance, text="Verifica aggiornamenti", command=check_engine,
+                                  fg_color=secondary, text_color=ink, hover_color=("#D5D8E0","#454852"))
+    update_button.pack(side="left")
+    rollback_button = ctk.CTkButton(maintenance, text="Ripristina motore", command=restore_engine,
+                                    fg_color=secondary, text_color=ink, hover_color=("#D5D8E0","#454852"))
+    rollback_button.pack(side="right")
     def close():
+        if updating:
+            messagebox.showinfo("PoTube", "Attendi la fine dell’aggiornamento prima di chiudere.", parent=root)
+            return
         if busy:
             stop.set()
             status.set("Annullamento in corso. Chiudi dopo la fine del download.")
