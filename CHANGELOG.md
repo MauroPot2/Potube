@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.0b2
+
+- correzione callback di download GUI
+- annullamento indipendente dalle righe di output e arresto del processo
+- preferenze locali, log limitato e stato di conversione MP3
+- protezione sovrascritture e timeout di rete
+- versione unica condivisa tra CLI, GUI e pacchetto
+- smoke test Windows, inventario versioni e checksum
+- ripristino compatibilità CI Python 3.9
+
+## Beta 1 (desktop, non versionata)
+
+- prima interfaccia grafica Tkinter e pacchetto Windows portatile
+
 ## 1.2.0
 
 - nuova diagnostica `potube --doctor`

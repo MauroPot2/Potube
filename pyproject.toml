@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "potube"
-version = "1.2.0"
+dynamic = ["version"]
 description = "CLI per scaricare audio da YouTube e convertirlo in MP3 tramite yt-dlp"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -13,6 +13,7 @@ authors = [
 ]
 classifiers = [
   "Programming Language :: Python :: 3",
+  "Operating System :: Microsoft :: Windows",
   "Operating System :: MacOS",
   "Operating System :: POSIX :: Linux",
 ]
@@ -20,6 +21,12 @@ dependencies = []
 
 [project.scripts]
 potube = "potube.__main__:main"
+
+[project.gui-scripts]
+potube-desktop = "potube.gui:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "potube.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["potube*"]

@@ -2,10 +2,11 @@ name: Windows desktop beta
 on:
   workflow_dispatch:
   push:
-    branches: [main, feat/desktop-gui]
+    branches: [main, fix/desktop-beta2]
     paths:
       - 'potube/**'
       - 'tests/**'
+      - 'pyproject.toml'
       - '.github/workflows/windows-beta.yml'
 permissions:
   contents: read
@@ -38,8 +39,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'yt-dlp failed' }
           & dist/PoTube/tools/ffmpeg.exe -version
           if ($LASTEXITCODE -ne 0) { throw 'ffmpeg failed' }
+      - name: Smoke test packaged GUI
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath dist/PoTube/PoTube.exe -ArgumentList '--smoke-test' -PassThru
+          if (-not $p.WaitForExit(30000)) { $p.Kill(); throw 'GUI startup timeout' }
+          if ($p.ExitCode -ne 0) { throw "GUI smoke test failed: $($p.ExitCode)" }
+      - name: Record versions and checksums
+        shell: pwsh
+        run: |
+          python -m potube --version | Out-File dist/PoTube/VERSIONS.txt
+          & dist/PoTube/tools/yt-dlp.exe --version | Out-File dist/PoTube/VERSIONS.txt -Append
+          & dist/PoTube/tools/ffmpeg.exe -version | Select-Object -First 1 | Out-File dist/PoTube/VERSIONS.txt -Append
+          $root = (Resolve-Path dist/PoTube).Path
+          $hashes = Get-ChildItem $root -Recurse -File | Where-Object { $_.FullName -ne (Join-Path $root "SHA256SUMS.txt") } | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash)  $($_.Path.Substring($root.Length + 1))" }
+          $hashes | Out-File (Join-Path $root "SHA256SUMS.txt") -Encoding utf8
       - uses: actions/upload-artifact@v4
         with:
-          name: PoTube-Windows-x64-beta1
+          name: PoTube-Windows-x64-1.3.0b2
           path: dist/PoTube/
           if-no-files-found: error

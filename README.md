@@ -202,8 +202,8 @@ La forma consigliata è:
 potube "URL"
 ```
 
-## Windows Desktop — beta 1
+## Windows Desktop — beta 2
 
-Scarica l'artifact ZIP **PoTube-Windows-x64-beta1** da [GitHub Actions](https://github.com/MauroPot2/Potube/actions/workflows/windows-beta.yml), dopo una build riuscita. Estrai l'intera cartella e apri PoTube.exe. Non spostare il solo eseguibile: le dipendenze sono nelle cartelle adiacenti. La beta non è firmata digitalmente.
+Scarica l'artifact ZIP **PoTube-Windows-x64-1.3.0b2** da [GitHub Actions](https://github.com/MauroPot2/Potube/actions/workflows/windows-beta.yml), dopo una build riuscita. Estrai l'intera cartella e apri PoTube.exe. Non spostare il solo eseguibile: le dipendenze sono nelle cartelle adiacenti. La beta non è firmata digitalmente.
 
-Per sviluppo: `python -m potube.gui` (richiede Tk, yt-dlp e FFmpeg nel PATH). La CLI resta disponibile. Il pulsante Annulla interviene alla successiva riga di output del processo; la percentuale si riferisce al singolo download, non alla conversione o all'intera playlist.
+Per sviluppo: `python -m potube.gui` (richiede Tk, yt-dlp e FFmpeg nel PATH). La CLI resta disponibile. Il pulsante Annulla termina il processo di download anche in assenza di output. La percentuale si riferisce al singolo file; durante la conversione viene mostrato uno stato separato. Cartella e qualità vengono salvate localmente. Su macOS installa Python con supporto Tk (ad esempio python.org) e le dipendenze indicate sopra; avvia con `python -m potube.gui`.
