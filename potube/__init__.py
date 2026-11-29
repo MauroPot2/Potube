@@ -1,3 +1,3 @@
 """Potube package."""
 
-__version__ = "1.3.0b4"
+__version__ = "1.3.0rc1"
