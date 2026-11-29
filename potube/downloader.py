@@ -5,6 +5,9 @@ import platform
 import shutil
 import subprocess
 import sys
+import queue
+import threading
+import signal
 from collections import deque
 from pathlib import Path
 from typing import Callable, Iterable, Optional
@@ -24,7 +27,9 @@ SUPPORTED_BROWSERS = (
 def configure_bundled_tools() -> None:
     if getattr(sys, "frozen", False):
         root = Path(sys.executable).parent
-        os.environ["PATH"] = str(root / "tools") + os.pathsep + os.environ.get("PATH", "")
+        tools = str(root / "tools")
+        if tools not in os.environ.get("PATH", "").split(os.pathsep):
+            os.environ["PATH"] = tools + os.pathsep + os.environ.get("PATH", "")
 
 
 def default_output_folder() -> Path:
@@ -46,8 +51,10 @@ def _tool_version(executable: str, args: Iterable[str]) -> str:
             check=False,
             capture_output=True,
             text=True,
+            timeout=15,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired):
         return "versione non disponibile"
 
     text = (result.stdout or result.stderr).strip()
@@ -59,6 +66,7 @@ def doctor(output_folder: Optional[str] = None) -> int:
     print("\n🩺 Potube doctor\n")
 
     ok = True
+    configure_bundled_tools()
     yt_dlp = shutil.which("yt-dlp")
     ffmpeg = shutil.which("ffmpeg")
 
@@ -123,6 +131,9 @@ def build_command(
         yt_dlp_path,
         "--ignore-config",
         "--newline",
+        "--no-overwrites",
+        "--socket-timeout", "20",
+        "--retries", "3",
         "--extract-audio",
         "--audio-format",
         "mp3",
@@ -163,9 +174,25 @@ def failure_hints(output: str, browser: Optional[str] = None) -> list[str]:
     elif "unsupported url" in text:
         hints.append("Controlla l'URL: Potube è pensato principalmente per URL YouTube/YouTube Music.")
     else:
-        hints.append("Aggiorna yt-dlp e riprova: brew upgrade yt-dlp")
+        hints.append("Aggiorna yt-dlp o scarica una build recente di PoTube.")
 
     return hints
+
+
+def _stop_process(process) -> None:
+    if process.poll() is not None:
+        return
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                           capture_output=True, timeout=5,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        else:
+            os.killpg(process.pid, signal.SIGTERM)
+        process.wait(timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        process.kill()
+        process.wait()
 
 
 def download_audio_from_url(
@@ -219,7 +246,7 @@ def download_audio_from_url(
     on_output(f"📁 Output: {folder}")
     if browser:
         on_output(f"🍪 Cookie browser: {browser}")
-    on_output()
+    on_output("")
 
     recent_output: deque[str] = deque(maxlen=100)
     process: Optional[subprocess.Popen[str]] = None
@@ -234,21 +261,38 @@ def download_audio_from_url(
             encoding="utf-8",
             errors="replace",
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            start_new_session=os.name != "nt",
         )
 
         if process.stdout is not None:
-            for line in process.stdout:
-                on_output(line.rstrip())
+            lines = queue.Queue()
+            def read_lines():
+                try:
+                    for line in process.stdout:
+                        lines.put(line)
+                finally:
+                    lines.put(None)
+            reader = threading.Thread(target=read_lines, daemon=True)
+            reader.start()
+            while True:
                 if cancelled and cancelled():
-                    process.terminate()
-                    process.wait()
+                    _stop_process(process)
                     return 130
+                try:
+                    line = lines.get(timeout=0.1)
+                except queue.Empty:
+                    continue
+                if line is None:
+                    break
+                on_output(line.rstrip())
                 recent_output.append(line)
+            reader.join(timeout=1)
+            process.stdout.close()
 
         return_code = process.wait()
     except KeyboardInterrupt:
         if process and process.poll() is None:
-            process.terminate()
+            _stop_process(process)
         on_output("\n\n⏹️ Download annullato.")
         return 130
     except OSError as error:
