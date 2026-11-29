@@ -31,6 +31,10 @@ def configure_bundled_tools() -> None:
         tools = str(root / "tools")
         if tools not in os.environ.get("PATH", "").split(os.pathsep):
             os.environ["PATH"] = tools + os.pathsep + os.environ.get("PATH", "")
+        if sys.platform == "darwin":
+            for directory in ("/opt/homebrew/bin", "/usr/local/bin"):
+                if directory not in os.environ.get("PATH", "").split(os.pathsep):
+                    os.environ["PATH"] += os.pathsep + directory
 
 
 def default_output_folder() -> Path:
