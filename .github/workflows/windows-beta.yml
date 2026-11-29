@@ -1,0 +1,45 @@
+name: Windows desktop beta
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, feat/desktop-gui]
+    paths:
+      - 'potube/**'
+      - 'tests/**'
+      - '.github/workflows/windows-beta.yml'
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install pyinstaller
+      - run: python -m unittest discover -s tests -v
+      - run: python -m PyInstaller --noconfirm --clean --windowed --onedir --name PoTube potube/gui.py
+      - name: Bundle external tools
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force dist/PoTube/tools | Out-Null
+          Invoke-WebRequest https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe -OutFile dist/PoTube/tools/yt-dlp.exe
+          Invoke-WebRequest https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip -OutFile ffmpeg.zip
+          Expand-Archive ffmpeg.zip ffmpeg
+          $bin = Get-ChildItem ffmpeg -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          Copy-Item "$($bin.Directory.FullName)/ffmpeg.exe" dist/PoTube/tools/
+          Copy-Item "$($bin.Directory.FullName)/ffprobe.exe" dist/PoTube/tools/
+          $license = Get-ChildItem ffmpeg -Recurse -Filter LICENSE | Select-Object -First 1
+          if ($license) { Copy-Item $license.FullName dist/PoTube/tools/FFmpeg-LICENSE.txt }
+          Invoke-WebRequest https://raw.githubusercontent.com/yt-dlp/yt-dlp/master/LICENSE -OutFile dist/PoTube/tools/yt-dlp-LICENSE.txt
+          & dist/PoTube/tools/yt-dlp.exe --version
+          if ($LASTEXITCODE -ne 0) { throw 'yt-dlp failed' }
+          & dist/PoTube/tools/ffmpeg.exe -version
+          if ($LASTEXITCODE -ne 0) { throw 'ffmpeg failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PoTube-Windows-x64-beta1
+          path: dist/PoTube/
+          if-no-files-found: error
